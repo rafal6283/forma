@@ -922,14 +922,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   flex: 2,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(8, 0, 20, 8),
-                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      animatedInfo,
-                      if (skip != null) skip,
-                      SizedBox(height: 12 * big),
-                      clock,
-                      SizedBox(height: 10 * big),
-                      controls,
-                    ]),
+                    // w poziomie wysokość jest mała (zwłaszcza przy większej czcionce systemowej) –
+                    // cała kolumna zawsze widoczna, w razie potrzeby proporcjonalnie zmniejszona
+                    child: LayoutBuilder(
+                      builder: (context, box) => Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: SizedBox(
+                            width: box.maxWidth,
+                            child: Column(mainAxisSize: MainAxisSize.min, children: [
+                              animatedInfo,
+                              if (skip != null) skip,
+                              SizedBox(height: 10 * big),
+                              clock,
+                              SizedBox(height: 10 * big),
+                              controls,
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ]),
