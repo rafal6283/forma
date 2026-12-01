@@ -25,6 +25,9 @@ class FigureView extends StatefulWidget {
   /// Duży widok: 3D (wg ustawień), obrót palcem, przełącznik 2D/3D.
   final bool interactive;
 
+  /// Lustrzane odbicie (ćwiczysz „jak w lustrze”).
+  final bool mirror;
+
   const FigureView(
     this.exercise, {
     super.key,
@@ -33,6 +36,7 @@ class FigureView extends StatefulWidget {
     this.showFloor = true,
     this.hints = false,
     this.interactive = false,
+    this.mirror = false,
   });
 
   @override
@@ -130,7 +134,8 @@ class _FigureViewState extends State<FigureView> with SingleTickerProviderStateM
       breath: breath,
       glow: glow,
     );
-    final view = RepaintBoundary(child: CustomPaint(painter: painter, size: Size.infinite));
+    final paint = RepaintBoundary(child: CustomPaint(painter: painter, size: Size.infinite));
+    final view = widget.mirror ? Transform.flip(flipX: true, child: paint) : paint;
     if (!widget.interactive) return view;
     return Stack(children: [
       Positioned.fill(

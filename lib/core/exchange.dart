@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:koofr_backup_ui/koofr_backup_ui.dart';
 
 import 'day_factors.dart';
+import 'rhythm_watch.dart';
 import 'store.dart';
 
 /// Moje treningi jako „czynniki-dnia” dla innych aplikacji (np. Rytm Snu: trening a sen).
@@ -33,7 +34,8 @@ List<int> buildFormaFactors(Store s) {
 /// Wymiana z innymi aplikacjami tej samej osoby przez Koofr.
 class FormaExchange extends ExchangeAdapter {
   @override
-  String? get publishes => 'Treningi (minuty, kalorie, wysiłek, godzina końca) — do podsumowania tygodnia w Dobie';
+  String? get publishes =>
+      'Treningi (minuty, kalorie, wysiłek, godzina końca) — do podsumowania tygodnia w Dobie; ostrzeżenia o rytmie serca z treningów — dla Polar EKG';
 
   @override
   List<(String, String)> get sources => const [
@@ -43,7 +45,8 @@ class FormaExchange extends ExchangeAdapter {
       ];
 
   @override
-  Future<Map<String, List<int>?>> export() async => {'czynniki-forma': buildFormaFactors(Store.instance)};
+  Future<Map<String, List<int>?>> export() async =>
+      {'czynniki-forma': buildFormaFactors(Store.instance), 'forma-rytm': await RhythmWatch.exchange()};
 
   @override
   Future<void> import(String name, Uint8List data) async {

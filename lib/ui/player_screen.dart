@@ -12,6 +12,7 @@ import '../core/library.dart';
 import '../core/models.dart';
 import '../core/reminders.dart';
 import '../core/rep_counter.dart';
+import '../core/rhythm_watch.dart';
 import '../core/sfx.dart';
 import '../core/store.dart';
 import '../core/trainer.dart';
@@ -53,6 +54,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final lib = Library.instance;
   final voice = Voice.instance;
   final hr = HrService.instance;
+  final _rhythm = RhythmWatch();
+  StreamSubscription<double>? _rrSub;
   final cmds = VoiceCommands.instance;
   final profile = Store.instance.profile;
   late final List<_Step> steps;
@@ -87,6 +90,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    _rrSub = hr.rr.stream.listen((ms) {
+      if (paused || finished) return;
+      final why = _rhythm.addRr(ms);
+      if (why != null) _rhythmAlert(why);
+    });
     voice.enabled = profile.voice;
     voice.beeps = profile.beeps;
     steps = [];
@@ -134,6 +142,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _rrSub?.cancel();
     WakelockPlus.disable();
     voice.stop();
     cmds.stop();
@@ -294,6 +303,33 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _next(auto: true);
   }
 
+  /// Ostrzeżenie o rytmie serca: pauza, komunikat głosowy i wybór – przerwać czy kontynuować.
+  Future<void> _rhythmAlert(String why) async {
+    unawaited(RhythmWatch.save(DateTime.now(), why));
+    if (!paused) _togglePause();
+    Voice.instance.say('Uwaga. $why. Zatrzymaj się i odpocznij.');
+    if (!mounted) return;
+    final stop = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.monitor_heart_outlined),
+        title: const Text('Sprawdź rytm serca'),
+        content: Text('$why.\n\nUsiądź i odpocznij. Jeśli masz opaskę Polar H10, zrób 30 s EKG w Polar EKG '
+            '(„Sprawdź rytm”). Przy duszności, bólu w klatce albo zawrotach głowy – wezwij pomoc (112).\n\n'
+            'To ostrzeżenie z czujnika, nie diagnoza.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Czuję się dobrze – dalej')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Zakończ trening')),
+        ],
+      ),
+    );
+    if (stop == true && mounted) {
+      final nav = Navigator.of(context);
+      if (await _confirmQuit() && mounted) nav.pop();
+    }
+  }
+
   // ------------------------------------------------------------ zegar
 
   void _tick() {
@@ -306,6 +342,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final e = step.item == null ? null : lib[step.item!.exId];
       metSeconds += step.kind == _Kind.work && e != null ? e.met : 2.0;
       if (b != null && profile.hrControl) _hrControl(b, sec);
+      if (b != null) {
+        final why = _rhythm.addBpm(b, profile.maxHr);
+        if (why != null) _rhythmAlert(why);
+      }
     }
     if (repsStep) {
       _tempoTick();
@@ -446,7 +486,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (r.reps > 0 && repsStep) repCount = r.reps;
       romNote = r.rom == null
           ? null
-          : 'zakres ${r.rom}%${r.sides != null ? ' · L ${r.sides!.$1}% / P ${r.sides!.$2}%' : ''}';
+          : 'zakres ${r.rom}%${r.sides != null ? ' · L ${r.sides!.$1}% / P ${r.sides!.$2}%' : ''}'
+              '${r.form != null ? ' · ${r.form}' : ''}';
       _romIdx = idx;
     });
   }
@@ -790,9 +831,37 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 child: Opacity(
                   key: ValueKey('${e.id}-$work'),
                   opacity: work ? 1 : 0.55,
-                  child: FigureView(e, playing: !paused, hints: work, interactive: true),
+                  child: FigureView(e,
+                      playing: !paused,
+                      hints: work,
+                      interactive: true,
+                      mirror: AppSettings.instance.mirror,
+                      speed: AppSettings.instance.slow ? 0.5 : 1),
                 ),
               );
+    final figureBox = Stack(children: [
+      Positioned.fill(child: figure),
+      if (e != null && step.kind != _Kind.recover)
+        Positioned(
+          left: 0,
+          bottom: 0,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            _MiniToggle(
+              icon: Icons.flip,
+              label: 'Lustro',
+              on: AppSettings.instance.mirror,
+              onTap: () => setState(() => AppSettings.instance.set(mirror: !AppSettings.instance.mirror)),
+            ),
+            const SizedBox(width: 6),
+            _MiniToggle(
+              icon: Icons.slow_motion_video,
+              label: '0,5×',
+              on: AppSettings.instance.slow,
+              onTap: () => setState(() => AppSettings.instance.set(slow: !AppSettings.instance.slow)),
+            ),
+          ]),
+        ),
+    ]);
 
     final info = step.kind == _Kind.recover
         ? Text('Stań lub usiądź spokojnie.\nTętno na końcu pracy: ${_recoverStart ?? '–'}',
@@ -917,7 +986,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             progress,
             Expanded(
               child: Row(children: [
-                Expanded(flex: 3, child: Padding(padding: const EdgeInsets.all(12), child: figure)),
+                Expanded(flex: 3, child: Padding(padding: const EdgeInsets.all(12), child: figureBox)),
                 Expanded(
                   flex: 2,
                   child: Padding(
@@ -950,7 +1019,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         : Column(children: [
             header,
             progress,
-            Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: figure)),
+            Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: figureBox)),
             Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: animatedInfo),
             if (skip != null) skip else const SizedBox(height: 14),
             clock,
@@ -1008,4 +1077,31 @@ class _RepsCounter extends StatelessWidget {
           style: FilledButton.styleFrom(minimumSize: const Size(220, 52)),
         ),
       ]);
+}
+
+/// Mały przełącznik pod postacią (lustro, zwolnienie).
+class _MiniToggle extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
+  const _MiniToggle({required this.icon, required this.label, required this.on, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: on ? C.accent.withValues(alpha: 0.18) : C.surface2.withValues(alpha: 0.8),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 16, color: on ? C.accent : C.muted),
+              const SizedBox(width: 4),
+              Text(label, style: TextStyle(fontSize: 12, color: on ? C.accent : C.muted, fontWeight: FontWeight.w600)),
+            ]),
+          ),
+        ),
+      );
 }

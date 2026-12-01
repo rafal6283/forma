@@ -176,3 +176,85 @@ double? cameraAngle(Map<String, P3> pts, RepModel m) => cameraAngleSide(pts, m)?
   if (r == null) return (l, 'L');
   return m.progress(l) >= m.progress(r) ? (l, 'L') : (r, 'R');
 }
+
+/// Ocena techniki z kamery w trakcie powtórzeń: typowe błędy, które widać z punktów ciała.
+/// – pompki i podobne (ciało poziomo, ruch w łokciach): opadające albo zadarte biodra,
+/// – przysiady i wykroki (ciało pionowo, ruch w kolanach): mocne pochylenie tułowia, kolana do środka (przodem),
+/// – wszystkie: za szybkie powtórzenia.
+class FormCheck {
+  final RepModel model;
+  FormCheck(this.model);
+
+  /// Błąd → w ilu powtórzeniach wystąpił.
+  final Map<String, int> faults = {};
+  final Set<String> _rep = {};
+  double? _lastRepMs;
+
+  static const sag = 'Biodra wyżej – ciało w linii';
+  static const pike = 'Biodra niżej – ciało w linii';
+  static const lean = 'Klatka wyżej, plecy proste';
+  static const valgus = 'Kolana na zewnątrz';
+  static const fast = 'Wolniej, kontroluj ruch';
+
+  static P3? _mid(Map<String, P3> p, String k) {
+    final l = p['${k}L'], r = p['${k}R'];
+    final ok = [l, r].whereType<P3>().where((x) => x.conf >= 0.5).toList();
+    if (ok.isEmpty) return null;
+    if (ok.length == 1) return ok.first;
+    return P3((ok[0].x + ok[1].x) / 2, (ok[0].y + ok[1].y) / 2, 0, math.min(ok[0].conf, ok[1].conf));
+  }
+
+  /// Kadr: [progress] – bieżący postęp powtórzenia (0 start … 1 pełny zakres).
+  void frame(Map<String, P3> pts, double progress) {
+    final sh = _mid(pts, 'shoulder'), hp = _mid(pts, 'hip');
+    final an = _mid(pts, 'ankle') ?? _mid(pts, 'knee');
+    if (sh == null || hp == null || an == null) return;
+    final horizontal = (an.x - sh.x).abs() > (an.y - sh.y).abs() * 1.5;
+    if (horizontal && model.track == Track.elbow) {
+      final a = angle3(sh, hp, an);
+      if (a < 160) {
+        // położenie bioder względem linii bark–kostka (y obrazu rośnie w dół)
+        final t = ((hp.x - sh.x) / (an.x - sh.x)).clamp(0.0, 1.0);
+        final lineY = sh.y + (an.y - sh.y) * t;
+        _rep.add(hp.y > lineY ? sag : pike);
+      }
+    }
+    if (!horizontal && model.track == Track.knee && progress > 0.7) {
+      final dx = (sh.x - hp.x).abs(), dy = (sh.y - hp.y).abs();
+      if (dy > 0 && math.atan(dx / dy) * 180 / math.pi > 50) _rep.add(lean);
+      final kL = pts['kneeL'], kR = pts['kneeR'], aL = pts['ankleL'], aR = pts['ankleR'];
+      final hL = pts['hipL'], hR = pts['hipR'];
+      if (kL != null && kR != null && aL != null && aR != null && hL != null && hR != null &&
+          [kL, kR, aL, aR].every((p) => p.conf >= 0.6)) {
+        final hipW = (hL.x - hR.x).abs(), ankW = (aL.x - aR.x).abs(), kneeW = (kL.x - kR.x).abs();
+        // przodem do kamery (biodra wyraźnie szerokie) i kolana węziej niż stopy
+        if (hipW > (sh.y - hp.y).abs() * 0.3 && ankW > 0 && kneeW < ankW * 0.75) _rep.add(valgus);
+      }
+    }
+  }
+
+  /// Koniec powtórzenia w chwili [ms]: zwraca podpowiedź (najważniejszy błąd) albo null.
+  String? rep(double ms) {
+    if (_lastRepMs != null && ms - _lastRepMs! < 900) _rep.add(fast);
+    _lastRepMs = ms;
+    for (final f in _rep) {
+      faults[f] = (faults[f] ?? 0) + 1;
+    }
+    final first = [sag, pike, lean, valgus, fast].where(_rep.contains).firstOrNull;
+    _rep.clear();
+    return first;
+  }
+
+  /// Podsumowanie po serii, np. „biodra opadały 3×”.
+  String? get summary {
+    if (faults.isEmpty) return null;
+    String name(String f) => switch (f) {
+          sag => 'biodra opadały',
+          pike => 'biodra za wysoko',
+          lean => 'tułów za mocno pochylony',
+          valgus => 'kolana do środka',
+          _ => 'za szybko',
+        };
+    return faults.entries.map((e) => '${name(e.key)} ${e.value}×').join(', ');
+  }
+}

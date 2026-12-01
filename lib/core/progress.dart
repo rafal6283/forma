@@ -179,3 +179,26 @@ int xpFrom(List<Session> sessions, List<ExternalActivity> external, int weekTarg
   xp += weeks.values.where((n) => n >= math.max(1, weekTarget)).length * 100;
   return xp;
 }
+
+/// Szacowane maksimum na jedno powtórzenie (wzór Epleya), dla serii z ciężarem.
+double e1rm(double kg, int reps) => reps <= 1 ? kg : kg * (1 + reps / 30);
+
+/// Postęp siłowy: ćwiczenie z ciężarem → (dzień, najlepsze szacowane maksimum w tym treningu, ciężar × powtórzenia).
+/// Tylko ćwiczenia zrobione z ciężarem w co najmniej 2 treningach; najczęściej robione pierwsze.
+Map<String, List<(DateTime, double, String)>> strengthProgress(List<Session> sessions) {
+  final out = <String, List<(DateTime, double, String)>>{};
+  for (final s in [...sessions]..sort((a, b) => a.start.compareTo(b.start))) {
+    final best = <String, (double, String)>{};
+    for (final d in s.done) {
+      final w = d.weight, r = d.reps;
+      if (w == null || w <= 0 || r == null || r <= 0) continue;
+      final v = e1rm(w, r);
+      final fw = w == w.roundToDouble() ? w.toStringAsFixed(0) : w.toStringAsFixed(1).replaceAll('.', ',');
+      if (v > (best[d.exId]?.$1 ?? 0)) best[d.exId] = (v, '$fw kg × $r');
+    }
+    best.forEach((id, b) => out.putIfAbsent(id, () => []).add((_day(s.start), b.$1, b.$2)));
+  }
+  out.removeWhere((_, v) => v.length < 2);
+  final keys = out.keys.toList()..sort((a, b) => out[b]!.length.compareTo(out[a]!.length));
+  return {for (final k in keys) k: out[k]!};
+}

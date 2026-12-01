@@ -6,6 +6,7 @@ import 'package:rodzina_wykresy/rodzina_wykresy.dart' show InteractiveBarChart, 
 import '../core/coach.dart';
 import '../core/library.dart';
 import '../core/models.dart';
+import '../core/progress.dart';
 import '../core/store.dart';
 import 'exercise_screen.dart';
 import 'session_widgets.dart';
@@ -206,6 +207,10 @@ class _StatsViewState extends State<StatsView> {
           ),
         ),
       ],
+      if (strengthProgress(s.sessions).isNotEmpty) ...[
+        const SectionTitle('Siła'),
+        _Strength(sessions: s.sessions),
+      ],
       const SectionTitle('Rekordy'),
       _Records(sessions: s.sessions),
     ]);
@@ -222,6 +227,44 @@ Widget _trend(String name, List<ChartPoint> pts, Color color, String Function(do
     yFormat: fmt,
     xFormat: (d) => '${d.day}.${d.month.toString().padLeft(2, '0')}',
   );
+}
+
+/// Szacowane maksimum (1 powtórzenie) w ćwiczeniach z hantlami / kettlebell – wykres i zmiana od początku.
+class _Strength extends StatelessWidget {
+  final List<Session> sessions;
+  const _Strength({required this.sessions});
+
+  @override
+  Widget build(BuildContext context) {
+    final lib = Library.instance;
+    final data = strengthProgress(sessions).entries.take(4).toList();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final e in data) ...[
+            () {
+              final first = e.value.first.$2, last = e.value.last.$2;
+              final pct = ((last / first - 1) * 100).round();
+              return Row(children: [
+                Expanded(child: Text(lib[e.key]?.name ?? e.key, style: const TextStyle(fontWeight: FontWeight.w700))),
+                Text('${last.toStringAsFixed(1).replaceAll('.', ',')} kg',
+                    style: TextStyle(color: C.text, fontWeight: FontWeight.w700)),
+                const SizedBox(width: 8),
+                Text('${pct >= 0 ? '+' : ''}$pct%', style: TextStyle(color: pct >= 0 ? C.good : C.warn, fontSize: 12)),
+              ]);
+            }(),
+            Text('ostatnio ${e.value.last.$3}', style: TextStyle(color: C.muted, fontSize: 11.5)),
+            _trend(lib[e.key]?.name ?? e.key, [for (final p in e.value) ChartPoint(p.$1, p.$2)], C.accent,
+                (v) => '${v.toStringAsFixed(1).replaceAll('.', ',')} kg'),
+            const SizedBox(height: 8),
+          ],
+          Text('Szacowane maksimum na 1 powtórzenie (ciężar × (1 + powtórzenia/30)). Trener sam dokłada ciężar, '
+              'gdy zrobisz wszystkie powtórzenia.', style: TextStyle(color: C.muted, fontSize: 11.5)),
+        ]),
+      ),
+    );
+  }
 }
 
 /// Najlepsze wyniki w ćwiczeniach: najwięcej powtórzeń w serii albo najdłuższe utrzymanie.

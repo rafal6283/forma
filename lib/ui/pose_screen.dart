@@ -20,7 +20,8 @@ class CamReps {
   final int reps;
   final int? rom;
   final (int, int)? sides; // zakres lewa/prawa (%) w ćwiczeniach jednostronnych
-  const CamReps(this.reps, this.rom, [this.sides]);
+  final String? form; // błędy techniki, np. „biodra opadały 3×”
+  const CamReps(this.reps, this.rom, [this.sides, this.form]);
 }
 
 const _keys = {
@@ -146,10 +147,19 @@ class _PoseScreenState extends State<PoseScreen> {
       final c = counter;
       if (c != null && m.isNotEmpty) {
         final sa = cameraAngleSide(m, model!);
-        if (sa != null && c.add(sa.$1, sw.elapsedMilliseconds.toDouble(), side: sa.$2)) {
+        form ??= FormCheck(model!);
+        form!.frame(m, c.current);
+        final ms = sw.elapsedMilliseconds.toDouble();
+        if (sa != null && c.add(sa.$1, ms, side: sa.$2)) {
           Fx.instance.play(Sfx.tick);
           final cue = c.cue;
-          Voice.instance.say(cue != null && c.lastRom! < 0.8 ? '${c.reps}. $cue' : '${c.reps}');
+          final fault = form!.rep(ms);
+          formCue = fault;
+          Voice.instance.say(fault != null
+              ? '${c.reps}. $fault'
+              : cue != null && c.lastRom! < 0.8
+                  ? '${c.reps}. $cue'
+                  : '${c.reps}');
         }
       }
       if (mounted) {
@@ -165,7 +175,10 @@ class _PoseScreenState extends State<PoseScreen> {
     }
   }
 
-  void _done() => Navigator.pop(context, CamReps(counter?.reps ?? 0, counter?.score, counter?.asymmetry));
+  FormCheck? form;
+  String? formCue;
+
+  void _done() => Navigator.pop(context, CamReps(counter?.reps ?? 0, counter?.score, counter?.asymmetry, form?.summary));
 
   @override
   Widget build(BuildContext context) {
@@ -265,12 +278,15 @@ class _PoseScreenState extends State<PoseScreen> {
                   ),
                 ),
               ),
-              if (cnt.cue != null)
+              if (formCue != null || cnt.cue != null)
                 Positioned(
                   right: 12,
                   bottom: 100,
                   child: _Badge(children: [
-                    Text(cnt.cue!, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                    if (formCue != null)
+                      Text('⚠ $formCue', style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.w700)),
+                    if (cnt.cue != null)
+                      Text(cnt.cue!, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
                   ]),
                 ),
               Positioned(
