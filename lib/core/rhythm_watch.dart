@@ -84,6 +84,7 @@ class RhythmWatch {
       'version': 1,
       'source': 'forma-rytm',
       'exported_at': DateTime.now().millisecondsSinceEpoch,
+      'windows': const [],
       'events': ev,
     }));
   }

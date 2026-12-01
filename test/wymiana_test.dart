@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forma/core/day_factors.dart';
 import 'package:forma/core/exchange.dart';
 import 'package:forma/core/models.dart';
+import 'package:forma/core/rhythm_watch.dart';
 import 'package:forma/core/store.dart';
 import 'package:koofr_backup_ui/koofr_backup_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Kontrakt wymiany (WYMIANA.md w repozytorium Rytmu Snu) z perspektywy Formy.
 void main() {
@@ -46,5 +48,14 @@ void main() {
     final day = (jsonDecode(utf8.decode(bytes))['days'] as List).single as Map;
     expect(day['train_min'], 32);
     expect(day['end_h'], 18.53);
+  });
+
+  test('wysyłane forma-rytm (ostrzeżenia z treningu) są zgodne z kontraktem', () async {
+    SharedPreferences.setMockInitialValues({});
+    await RhythmWatch.save(DateTime(2026, 12, 1, 18, 5), 'Bardzo nieregularny rytm serca od około minuty');
+    final bytes = await RhythmWatch.exchange();
+    expect(sprawdzWymiane('forma-rytm', bytes), isEmpty);
+    final ev = (jsonDecode(utf8.decode(bytes))['events'] as List).single as Map;
+    expect(ev['type'], 'af');
   });
 }
